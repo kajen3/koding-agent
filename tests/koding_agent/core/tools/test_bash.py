@@ -41,6 +41,31 @@ async def test_run_bash_tool_times_out() -> None:
     assert time.monotonic() - start < 1
 
 
+async def test_run_bash_tool_reports_a_command_python_cannot_start() -> None:
+    """A null byte cannot reach the shell; that is a failed result, not a crash."""
+    result = await run_bash_tool(bash("echo a\x00b"), timeout=1)
+
+    assert result == BashResult.not_started("echo a\x00b", "embedded null byte")
+    assert result.status == "failed"
+
+
+async def test_run_bash_tool_reports_a_shell_the_os_cannot_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Out of PIDs (the container's --pids-limit) is a failed result, not a crash."""
+
+    async def no_pids(*_: object, **__: object) -> None:
+        raise BlockingIOError(11, "Resource temporarily unavailable")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_shell", no_pids)
+
+    result = await run_bash_tool(bash("ls"), timeout=1)
+
+    assert result == BashResult.not_started(
+        "ls", "[Errno 11] Resource temporarily unavailable"
+    )
+
+
 async def test_run_bash_tool_timeout_kills_child_processes(tmp_path: Path) -> None:
     """Killing only the shell would leave its children running unseen."""
     marker = tmp_path / "marker"
@@ -73,6 +98,12 @@ async def test_run_bash_tool_timeout_kills_child_processes(tmp_path: Path) -> No
             ["sleep 999", "time limit"],
             ["exit code", "partial", "oops"],
             id="timeout-hides-output",
+        ),
+        pytest.param(
+            BashResult.not_started("ls", "[Errno 11] Resource temporarily unavailable"),
+            ["ls", "could not be started", "Resource temporarily unavailable"],
+            ["exit code", "time limit"],
+            id="not-started",
         ),
     ],
 )

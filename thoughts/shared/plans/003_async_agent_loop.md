@@ -294,6 +294,8 @@ def openrouter(
   but Python failing to start it, e.g. `ValueError` for a null byte in the command). Today the row gets no end event,
   `gather` aborts the turn, and sibling tools keep running unawaited. Options: catch in `run_tool` and emit a
   `ToolFailed` event with an observation for the model, or a `TaskGroup` that cancels the siblings.
+  Done for bash: `run_bash_tool` returns `BashResult.not_started` for `OSError`/`ValueError` from the spawn,
+  so the row ends, the model gets an observation and the siblings finish.
 
 ## Rule for the core
 

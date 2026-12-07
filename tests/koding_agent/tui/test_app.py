@@ -292,6 +292,12 @@ class TestDescribe:
     def test_timeout_is_reported(self) -> None:
         assert "time limit" in describe(LS, "failed", BashResult.timeout("ls"))
 
+    def test_a_command_that_could_not_start_is_reported(self) -> None:
+        result = BashResult.not_started("ls", "[Errno 7] Argument list too long")
+        text = describe(LS, "failed", result)
+        assert "not started: [Errno 7] Argument list too long" in text
+        assert "exit code" not in text
+
     def test_unknown_skill_lists_the_available_ones(self) -> None:
         result = SkillResult(name="x", skill=None, available=("pdf", "show-me"))
         text = describe(SkillCall(id="s", name="x"), "failed", result)

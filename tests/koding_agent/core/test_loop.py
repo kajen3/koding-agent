@@ -147,6 +147,28 @@ class TestRunAgent:
         ]
         assert history[3] == user("\n\n".join(observations))  # ... command order
 
+    async def test_a_command_that_cannot_start_does_not_end_the_turn(
+        self, history: list[Message], events: list[Event]
+    ) -> None:
+        """The model sees why it failed, its sibling still runs, and the run goes on."""
+        bad, good = "echo a\x00b", "echo hi"
+        bash = f"<action><bash>{bad}</bash><bash>{good}</bash></action>"
+
+        answer, _ = await run_agent(
+            history, 5, replies(bash, EXIT_DONE), NO_SKILLS, events.append
+        )
+
+        assert answer == "done"
+        # Every row ends; the interleaving is up to asyncio.
+        assert sorted(tool_log(events)) == sorted(
+            [("start", bad), ("end", bad), ("start", good), ("end", good)]
+        )
+        observations = [
+            format_bash_result(BashResult.not_started(bad, "embedded null byte")),
+            ECHO_OBSERVATION,
+        ]
+        assert history[3] == user("\n\n".join(observations))
+
     async def test_command_timeout_is_enforced(self, history: list[Message]) -> None:
         bash = "<action><bash>sleep 5</bash></action>"
         expected = format_bash_result(BashResult.timeout("sleep 5"))

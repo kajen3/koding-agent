@@ -27,6 +27,11 @@ class BashResult:
     def timeout(cls, cmd: str, stdout: str = "", stderr: str = "") -> Self:
         return cls(cmd, stdout, stderr, returncode=None, timed_out=True)
 
+    @classmethod
+    def not_started(cls, cmd: str, error: str) -> Self:
+        """The shell could not be started (no free PIDs, a null byte in `cmd`, ...)."""
+        return cls(cmd, stdout="", stderr=error, returncode=None, timed_out=False)
+
     @property
     def status(self) -> Literal["ok", "failed"]:
         if self.timed_out or self.returncode != 0:
@@ -57,6 +62,11 @@ def format_bash_result(result: BashResult) -> str:
             "It did not finish, so its result and side effects are unknown, "
             "and any output it produced was discarded."
         )
+    if result.returncode is None:
+        return (
+            f"Command `{result.cmd}` could not be started: {result.stderr}. "
+            "Nothing ran."
+        )
     return (
         f"Command `{result.cmd}` finished with exit code {result.returncode}.\n"
         f'stdout: "{truncate(result.stdout)}"\n'
@@ -72,12 +82,17 @@ def truncate(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
 
 
 async def run_bash_tool(tool: BashCall, *, timeout: float) -> BashResult:
-    proc = await asyncio.create_subprocess_shell(
-        tool.cmd,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        start_new_session=True,
-    )
+    try:
+        proc = await asyncio.create_subprocess_shell(
+            tool.cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
+        )
+    except (OSError, ValueError) as e:
+        # A result, not an exception: the model can react, and the other
+        # commands of the turn are not abandoned.
+        return BashResult.not_started(tool.cmd, str(e))
     proc_id = proc.pid
 
     try:
